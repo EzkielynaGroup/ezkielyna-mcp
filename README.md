@@ -1,7 +1,7 @@
 # Ezkielyna MCP
 
 <!-- ezk:badges -->
-[![npm](https://img.shields.io/npm/v/ezkielyna-mcp?color=c2410c)](https://www.npmjs.com/package/ezkielyna-mcp) [![CI](https://github.com/EzkielynaGroup/ezkielyna-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/EzkielynaGroup/ezkielyna-mcp/actions/workflows/test.yml) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.EzkielynaGroup%2Fezkielyna--mcp-1f6feb)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.EzkielynaGroup/ezkielyna-mcp) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![npm](https://img.shields.io/npm/v/ezkielyna-mcp?color=c2410c)](https://www.npmjs.com/package/ezkielyna-mcp) [![CI](https://github.com/EzkielynaGroup/ezkielyna-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/EzkielynaGroup/ezkielyna-mcp/actions/workflows/test.yml) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.EzkielynaGroup%2Fezkielyna--mcp-1f6feb)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.EzkielynaGroup/ezkielyna-mcp) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Powered by Ezkielyna API](https://ezkielyna.store/badge/powered-by-ezkielyna.svg)](https://ezkielyna.store/)
 <!-- /ezk:badges -->
 
 An [MCP](https://modelcontextprotocol.io) server that lets your AI assistant **ask other AI models for a second opinion**, compare 2-4 answers side by side, search the web and check your balance, all through the [Ezkielyna API](https://ezkielyna.store/?utm_source=github&utm_medium=readme&utm_campaign=ezkielyna-mcp). Works in Claude Code, Claude Desktop, Cursor, OpenCode and any other MCP client that runs local stdio servers.
