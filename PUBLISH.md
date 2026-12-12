@@ -13,3 +13,9 @@ Built locally on 11 Nov 2026. Nothing is pushed or published yet.
 3. MCP Registry: `mcp-publisher publish` with `server.json` (needs the npm package live first; `mcpName` is set in package.json).
 4. Optional live smoke test with a real Standard/Auto key: `ask_model`, `compare_models` (2 Standard models), `web_search`,
    `check_balance` (confirm the billing endpoint shape on the live gateway), `list_models`.
+
+## 1.1.0 (12 Dec 2026)
+- New tool `list_free_models`; `ask_model` / `compare_models` accept the six `:free` models of the Free Models program,
+  sent with the optional `EZKIELYNA_FREE_API_KEY` (falls back to `EZKIELYNA_API_KEY`); free answers show "free" instead of a price;
+  clear messages for the Free Models gate (daily quota, $3 top-up, wrong group, shared budget, 20/min).
+- Owner: npm publish 1.1.0 + MCP Registry with the maintainer script `publish_free_1212.sh` (npm 2FA).

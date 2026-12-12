@@ -5,14 +5,15 @@
 // carries protocol messages. The API key is never printed.
 //
 // Env:
-//   EZKIELYNA_API_KEY      required for every tool except list_models (Standard or Auto group)
+//   EZKIELYNA_API_KEY      required for every tool except list_models / list_free_models (Standard or Auto group)
+//   EZKIELYNA_FREE_API_KEY optional key in the "Free Models" group, used for the free ":free" models (default: EZKIELYNA_API_KEY)
 //   EZKIELYNA_BASE_URL     default https://api.ezkielyna.store/v1
 //   EZKIELYNA_MAX_CALLS    calls to ask_model / compare_models (one per model) / web_search per session, default 50
 //   EZKIELYNA_MAX_TOKENS   upper limit for max_tokens, default 4096
 //   EZKIELYNA_TIMEOUT_MS   request timeout, default 120000
 import readline from 'node:readline';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL = '2025-06-18';
 const UTM = '?utm_source=mcp&utm_medium=tool&utm_campaign=ezkielyna-mcp';
@@ -29,8 +30,22 @@ const PRICING_TTL_MS = 10 * 60 * 1000;
 // Never listed or returned by any tool (project rule).
 const HIDDEN_MODEL = /uncensored|abliterated|nsfw/i;
 
+// Free Models program (12 Dec 2026): free ":free" models for accounts that topped up >= $3 in total, through a key in the
+// "Free Models" group. 30M tokens per account per day (reset 00:00 WIB), shared 5B tokens per month, 20 requests per minute.
+const FREE_MODELS = [
+  { id: 'gpt-oss-120b:free', note: 'gpt-oss 120B (OpenAI open-weight): general and coding, reasons briefly' },
+  { id: 'gpt-oss-20b:free', note: 'gpt-oss 20B (OpenAI open-weight): faster, simple tasks' },
+  { id: 'qwen3-235b:free', note: 'Qwen3 235B 2507 instruct: writing, multilingual incl. Indonesian, no thinking mode' },
+  { id: 'nemotron-3-super-120b:free', note: 'NVIDIA Nemotron 3 Super 120B: reasoning and analysis' },
+  { id: 'nemotron-3-nano-30b:free', note: 'NVIDIA Nemotron 3 Nano 30B: fast everyday questions' },
+  { id: 'gemma-4-e2b:free', note: 'Google Gemma 4 E2B: very small and quick' },
+];
+const FREE_PAGE_URL = 'https://api.ezkielyna.store/wallet#free-models';
+const isFree = m => typeof m === 'string' && m.toLowerCase().endsWith(':free');
+
 const env = process.env;
 const API_KEY = (env.EZKIELYNA_API_KEY || '').trim();
+const FREE_KEY = (env.EZKIELYNA_FREE_API_KEY || '').trim();
 const BASE_URL = (env.EZKIELYNA_BASE_URL || 'https://api.ezkielyna.store/v1').trim().replace(/\/+$/, '');
 const MAX_CALLS = positiveInt(env.EZKIELYNA_MAX_CALLS, 50);
 const TOKEN_CAP = Math.max(1, positiveInt(env.EZKIELYNA_MAX_TOKENS, 4096));
@@ -53,6 +68,7 @@ function log(...args) {
 function scrub(text) {
   let t = String(text);
   if (API_KEY) t = t.split(API_KEY).join('sk-***');
+  if (FREE_KEY) t = t.split(FREE_KEY).join('sk-***');
   return t.replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-***');
 }
 
@@ -61,6 +77,9 @@ class GatewayError extends ToolError {} // the gateway answered with an error: t
 
 const NO_KEY = 'EZKIELYNA_API_KEY belum diisi di konfigurasi MCP / is not set in the MCP config. '
   + `Buat key grup Standard atau Auto di ${DASHBOARD_URL} (menu API Keys); beli saldo mulai $0.5 di ${BUY_URL}`;
+const FREE_HOWTO = 'Model :free butuh key grup "Free Models" (akun yang pernah top up minimal $3): buat di '
+  + `${DASHBOARD_URL} (API Keys), lalu isi EZKIELYNA_FREE_API_KEY. / :free models need a key in the "Free Models" group `
+  + '(accounts with at least $3 topped up in total): set it as EZKIELYNA_FREE_API_KEY.';
 
 // ---------- tools ----------
 
@@ -73,7 +92,8 @@ const TOOLS = [
     title: 'Tanya model lain / Ask another AI model',
     description: 'Sends one prompt to another AI model through the Ezkielyna API and returns its answer with the tokens used, latency and '
       + `an estimated cost. Use it for a second opinion, a translation, or a task another model handles well. Default model ${DEFAULT_MODEL}. `
-      + 'Paid (pay-as-you-go balance); counts toward the session cap. Run list_models to see model ids and prices.',
+      + 'Paid (pay-as-you-go balance), except the free ":free" models (see list_free_models), which use the Free Models key and quota. '
+      + 'Counts toward the session cap. Run list_models to see model ids and prices.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -96,7 +116,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'The question or task (self-contained: the models cannot see this conversation).' },
-        models: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: '2-4 different model ids, e.g. ["deepseek-v4.1-flash", "glm-5.3"]. See list_models.' },
+        models: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: '2-4 different model ids, e.g. ["deepseek-v4.1-flash", "glm-5.3"] or free ones like "gpt-oss-120b:free". See list_models and list_free_models.' },
         system: { type: 'string', description: 'Optional system prompt sent to every model.' },
         max_tokens: { type: 'integer', minimum: 1, maximum: TOKEN_CAP, default: DEFAULT_MAX_TOKENS, description: `Maximum answer length per model (default ${DEFAULT_MAX_TOKENS}, cap ${TOKEN_CAP}).` },
       },
@@ -116,6 +136,15 @@ const TOOLS = [
       },
     },
     annotations: { title: 'List models and prices', ...FREE },
+  },
+  {
+    name: 'list_free_models',
+    title: 'Model gratis / Free models',
+    description: 'Lists the free ":free" models of the Ezkielyna Free Models program (no charge within 30M tokens per account per day), '
+      + 'with the access rule (account topped up >= $3, key in the "Free Models" group). With a Free Models key set it marks which ones the key can use. '
+      + 'Use the ids with ask_model or compare_models. Free.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { title: 'List free models', ...FREE },
   },
   {
     name: 'web_search',
@@ -149,6 +178,7 @@ async function callTool(name, args) {
     case 'ask_model': return askModel(args);
     case 'compare_models': return compareModels(args);
     case 'list_models': return listModels(args);
+    case 'list_free_models': return listFreeModels();
     case 'web_search': return webSearch(args);
     case 'check_balance': return checkBalance();
   }
@@ -175,7 +205,9 @@ function readMaxTokens(v) {
 // One chat completion. Returns { answer, usage, ms, finish } or throws ToolError/GatewayError.
 async function chatOnce(body) {
   const t0 = Date.now();
-  const r = await gateway('/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const free = isFree(body.model);
+  const r = await gateway('/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    free ? 'free' : 'chat', keyFor(body.model));
   const v = await readJson(r);
   const ms = Date.now() - t0;
   const choice = Array.isArray(v?.choices) ? v.choices[0] : null;
@@ -211,7 +243,7 @@ async function askModel(args) {
     temperature = Number(args.temperature);
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) throw new ToolError('temperature harus 0-2 / must be between 0 and 2.');
   }
-  requireKey();
+  keyFor(model);
   reserve(1);
   let res;
   try {
@@ -241,7 +273,7 @@ async function compareModels(args) {
   if (models.length < 2 || models.length > 4) throw new ToolError('Isi 2-4 model yang berbeda di "models" / Give 2-4 different model ids in "models".');
   models.forEach(checkModelId);
   const mt = readMaxTokens(args.max_tokens);
-  requireKey();
+  models.forEach(keyFor);
   reserve(models.length);
   const body = m => chatPayload(m, prompt, system, mt.value);
   const results = await Promise.allSettled(models.map(m => chatOnce(body(m))));
@@ -294,7 +326,38 @@ async function listModels(args) {
   const out = [`${header}${filter ? ` (filter "${filter}")` : ''}: ${rows.length}`, ...shown];
   if (rows.length > MAX_LIST_LINES) out.push(`... dan ${rows.length - MAX_LIST_LINES} lagi / and ${rows.length - MAX_LIST_LINES} more: pakai filter / use filter.`);
   out.push('', 'Harga daftar dalam USD, sudah termasuk pengali grup terendah model itu (Premium 1.5x). / List prices in USD, including the lowest group multiplier the model is in.',
+    'Model gratis (:free) dengan key grup Free Models: jalankan list_free_models. / Free :free models with a Free Models key: run list_free_models.',
     'Tagihan sebenarnya bisa lebih rendah karena cache. / Actual bills can be lower because of cache hits.');
+  return text(out.join('\n'));
+}
+
+async function listFreeModels() {
+  const key = FREE_KEY || API_KEY;
+  let avail = null;
+  let note = '';
+  if (key) {
+    try {
+      const v = await readJson(await gateway('/models', { method: 'GET' }, 'models', key));
+      avail = new Set(((v && v.data) || []).map(m => m && m.id).filter(id => typeof id === 'string'));
+      const n = FREE_MODELS.filter(m => avail.has(m.id)).length;
+      note = n ? `Key ${FREE_KEY ? 'EZKIELYNA_FREE_API_KEY' : 'EZKIELYNA_API_KEY'} bisa memakai ${n} dari ${FREE_MODELS.length} / can use ${n} of ${FREE_MODELS.length}.`
+        : `Key ${FREE_KEY ? 'EZKIELYNA_FREE_API_KEY' : 'EZKIELYNA_API_KEY'} belum bisa memakai model :free / cannot use :free models yet. ${FREE_HOWTO}`;
+    } catch (e) {
+      note = `Ketersediaan untuk key tidak bisa dicek / Could not check the key: ${scrub(e instanceof ToolError ? e.message : 'error')}`;
+    }
+  }
+  const rows = FREE_MODELS.map(m => `- ${m.id}${avail ? (avail.has(m.id) ? ' [OK]' : ' [tidak untuk key ini / not for this key]') : ''}: ${m.note}`);
+  const out = [
+    `Free Models Ezkielyna: ${FREE_MODELS.length} model gratis / free models (pakai dengan / use with ask_model, compare_models)`,
+    ...rows,
+    '',
+    'Batas / Limits: 30M token per akun per hari (reset 00:00 WIB), anggaran bersama 5B token per bulan (reset tanggal 1), 20 request per menit.',
+    'Syarat / Access: akun yang pernah top up minimal $3 (total) + key grup "Free Models", isi sebagai EZKIELYNA_FREE_API_KEY. '
+      + '/ Account topped up >= $3 in total + a key in the "Free Models" group, set as EZKIELYNA_FREE_API_KEY.',
+    `Sisa kuota / Quota left: ${FREE_PAGE_URL} (atau paket npm / or the npm package ezkielyna-free-mcp, tool free_quota)`,
+  ];
+  if (note) out.push('', note);
+  else out.push('', 'Belum ada key: daftar tidak dicek ke akun Anda. / No key set: the list is not checked against your account.');
   return text(out.join('\n'));
 }
 
@@ -379,6 +442,17 @@ function requireKey() {
   if (!API_KEY) throw new ToolError(NO_KEY);
 }
 
+// The key for a model: :free models use EZKIELYNA_FREE_API_KEY when set, otherwise the main key.
+function keyFor(model) {
+  if (isFree(model)) {
+    const k = FREE_KEY || API_KEY;
+    if (!k) throw new ToolError(`EZKIELYNA_FREE_API_KEY / EZKIELYNA_API_KEY belum diisi / is not set. ${FREE_HOWTO}`);
+    return k;
+  }
+  requireKey();
+  return API_KEY;
+}
+
 function reserve(n) {
   if (used + n > MAX_CALLS) {
     throw new ToolError(`Batas ${MAX_CALLS} panggilan per sesi tercapai (EZKIELYNA_MAX_CALLS; terpakai ${used}, butuh ${n}). Mulai ulang MCP untuk lanjut. `
@@ -389,9 +463,9 @@ function reserve(n) {
 
 // ---------- gateway ----------
 
-async function gateway(p, init, what = 'chat') {
-  requireKey();
-  const headers = { Authorization: 'Bearer ' + API_KEY, 'User-Agent': 'ezkielyna-mcp/' + VERSION, ...(init.headers || {}) };
+async function gateway(p, init, what = 'chat', key) {
+  if (!key) requireKey();
+  const headers = { Authorization: 'Bearer ' + (key || API_KEY), 'User-Agent': 'ezkielyna-mcp/' + VERSION, ...(init.headers || {}) };
   let r;
   try {
     r = await fetch(BASE_URL + p, { ...init, headers, signal: AbortSignal.timeout(what === 'search' ? Math.min(TIMEOUT_MS, 30000) : TIMEOUT_MS) });
@@ -426,6 +500,20 @@ function friendlyError(status, body, what) {
   } catch { msg = body; }
   const all = (msg + ' ' + code).toLowerCase();
   const detail = scrub(msg).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200).replace(/[.\s]+$/, '');
+  if (what === 'free') {
+    const tail = detail ? ` [${detail}]` : '';
+    // The gateway's own Free Models messages (daily quota used up, top-up requirement) are clear: show them as they are.
+    if (/free models|kuota|top ?up/.test(all) && !/no available channel/.test(all)) return `${detail}. Kuota / quota: ${FREE_PAGE_URL}`;
+    if (status === 401) {
+      return 'Key Free Models ditolak: key salah, ATAU dinonaktifkan sementara karena kuota harian 30M token habis (aktif lagi 00:00 WIB) atau akun belum top up $3. '
+        + `/ Free Models key refused: wrong key, or paused because today's quota is used up (back at 00:00 WIB) or the account has not topped up $3. ${FREE_PAGE_URL}${tail}`;
+    }
+    if (/no available channel|无可用渠道/.test(all) && /freemodel|free models/.test(all)) {
+      return `Free Models sedang tidak tersedia (anggaran bersama bulan ini mungkin habis, reset tanggal 1). / Free Models are unavailable right now (the shared monthly budget may be used up).${tail}`;
+    }
+    if (status === 403 || /no available channel|group|not allowed|forbidden|分组|无权|权限|无可用渠道/.test(all)) return `${FREE_HOWTO}${tail}`;
+    if (status === 429) return `Batas 20 request per menit Free Models: tunggu sebentar. / Free Models rate limit (20 requests per minute): wait a minute.${tail}`;
+  }
   // New API: a key with its own model list (API Keys > edit > model limits) answers "This token has no access to model X".
   if (/no access to model|无权访问/.test(all)) {
     return 'Key ini dibatasi ke daftar model tertentu (pengaturan key: batas model) dan model ini tidak termasuk. Pakai model yang diizinkan, ubah batas model key, atau buat key baru tanpa batas model. '
@@ -524,6 +612,7 @@ function fmtUsage(u) {
 }
 
 function fmtCost(prices, model, u) {
+  if (isFree(model)) return 'gratis / free (Free Models quota)';
   const p = prices && prices.byModel.get(model);
   if (!p || p.in === undefined) return p && p.call !== undefined ? `≈ ${fmtUsd(p.call)} per call` : 'biaya / cost: lihat / see Usage Logs';
   const cost = (u.prompt * p.in + u.completion * p.out) / 1e6;
@@ -586,7 +675,7 @@ async function handle(msg) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'ezkielyna', title: 'Ezkielyna', version: VERSION },
           instructions: 'Ask other AI models through the Ezkielyna API: ask_model for one answer, compare_models for 2-4 answers side by side, '
-            + 'web_search for recent information, list_models for ids and prices, check_balance for credit. Prompts must be self-contained: '
+            + 'web_search for recent information, list_models for ids and prices, list_free_models for the free ":free" models, check_balance for credit. Prompts must be self-contained: '
             + 'the other models cannot see this conversation. ask_model, compare_models and web_search count toward a per-session cap.',
         };
         break;

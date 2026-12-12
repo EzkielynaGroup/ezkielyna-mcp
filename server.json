@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.EzkielynaGroup/ezkielyna-mcp",
   "title": "Ezkielyna",
-  "description": "Ask or compare other AI models, web search and balance via the Ezkielyna API (prepaid key).",
+  "description": "Ask or compare other AI models (incl. free :free models), web search and balance via Ezkielyna API.",
   "repository": {
     "url": "https://github.com/EzkielynaGroup/ezkielyna-mcp",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "ezkielyna-mcp",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "transport": {
         "type": "stdio"
       },
@@ -21,6 +21,13 @@
           "name": "EZKIELYNA_API_KEY",
           "description": "Ezkielyna API key (Standard or Auto group)",
           "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "EZKIELYNA_FREE_API_KEY",
+          "description": "Optional key in the Free Models group, used for :free models",
+          "isRequired": false,
           "isSecret": true,
           "format": "string"
         },

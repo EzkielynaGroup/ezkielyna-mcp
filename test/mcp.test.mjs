@@ -12,6 +12,8 @@ const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ez
 // Fake keys are built at runtime so no key-shaped string sits in the source.
 const GOOD_KEY = 'sk-' + 'test-good-key-0001';
 const ODD_KEY = 'sk-' + 'test-odd-shape-0002';
+const FREE_KEY = 'sk-' + 'test-free-models-0003'; // a key in the "Free Models" group
+const FREE_IDS = ['gpt-oss-120b:free', 'gpt-oss-20b:free', 'qwen3-235b:free', 'nemotron-3-super-120b:free', 'nemotron-3-nano-30b:free', 'gemma-4-e2b:free'];
 
 // Trimmed copy of the public /api/pricing shape (recorded 11 Nov 2026; descriptions removed, one hidden id added for the filter test).
 const PRICING = {
@@ -53,6 +55,17 @@ before(async () => {
     if (key === 'sk-wrong-401') return json(res, 401, { error: { message: `invalid token ${key}`, type: 'new_api_error' } });
     if (key === 'sk-broke-402') return json(res, 402, { error: { message: 'insufficient user quota', type: 'new_api_error' } });
     if (key === 'sk-busy-429') return json(res, 429, { error: { message: 'too many requests' } });
+    if (key === 'sk-free-paused-401') return json(res, 401, { error: { message: 'token is disabled' } });
+    if (key === FREE_KEY) {
+      if (req.url === '/v1/models') return json(res, 200, { object: 'list', data: FREE_IDS.slice(0, 4).map(id => ({ id, object: 'model' })) });
+      if (req.url === '/v1/chat/completions') {
+        rec.json = JSON.parse(body);
+        const { model } = rec.json;
+        if (!model.endsWith(':free')) return json(res, 503, { error: { message: `no available channel for model ${model} under group freemodel` } });
+        if (rec.json.messages.at(-1).content === 'daily') return json(res, 429, { error: { message: 'Kuota Free Models harian habis, reset 00:00 WIB' } });
+        return json(res, 200, { model, choices: [{ message: { role: 'assistant', content: `Free answer from ${model}` }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+      }
+    }
     if (key !== GOOD_KEY && key !== ODD_KEY) return json(res, 401, { error: { message: 'bad key' } });
     if (req.url === '/v1/models') {
       return json(res, 200, { object: 'list', data: ['deepseek-v4.1-flash', 'glm-5.3', 'claude-sonnet-5.5', 'gpt-image-2.5', 'edge-tts', 'demo-flash-uncensored', 'mystery-model'].map(id => ({ id, object: 'model' })) });
@@ -64,6 +77,7 @@ before(async () => {
       maxActive = Math.max(maxActive, active);
       await new Promise(r => setTimeout(r, 150));
       active--;
+      if (model.endsWith(':free')) return json(res, 503, { error: { message: `no available channel for model ${model} under group default`, type: 'new_api_error' } });
       if (model === 'limited-model') return json(res, 403, { error: { message: 'This token has no access to model limited-model', type: 'new_api_error' } });
       if (model === 'broken-model') return json(res, 503, { error: { message: 'no available channel for model broken-model under group default', type: 'new_api_error' } });
       if (model === 'empty-model') {
@@ -160,7 +174,7 @@ test('handshake, ping, tools/list with schemas and annotations', async () => {
   assert.deepEqual((await mcp.request('ping')).result, {});
   assert.equal((await mcp.request('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-06-18');
   const { tools } = (await mcp.request('tools/list', {})).result;
-  assert.deepEqual(tools.map(t => t.name).sort(), ['ask_model', 'check_balance', 'compare_models', 'list_models', 'web_search']);
+  assert.deepEqual(tools.map(t => t.name).sort(), ['ask_model', 'check_balance', 'compare_models', 'list_free_models', 'list_models', 'web_search']);
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object');
     assert.equal(typeof t.annotations.readOnlyHint, 'boolean', t.name);
@@ -381,4 +395,65 @@ test('missing key and unreachable gateway give setup help instead of crashing', 
   assert.ok(l.isError);
   await down.stop();
   assert.ok(!down.logs().includes(GOOD_KEY));
+});
+
+test('ask_model and compare_models send :free models with EZKIELYNA_FREE_API_KEY and show no price', async () => {
+  const mcp = await initialized({ EZKIELYNA_FREE_API_KEY: FREE_KEY });
+  const r = await mcp.call('ask_model', { prompt: 'halo', model: 'gpt-oss-120b:free' });
+  assert.ok(!r.isError, textOf(r));
+  assert.match(textOf(r), /^Free answer from gpt-oss-120b:free/);
+  assert.match(textOf(r), /gratis \/ free \(Free Models quota\)/);
+  assert.equal(lastChat().auth, `Bearer ${FREE_KEY}`);
+  // Paid models keep using the main key in the same session.
+  assert.ok(!(await mcp.call('ask_model', { prompt: 'x' })).isError);
+  assert.equal(lastChat().auth, `Bearer ${GOOD_KEY}`);
+  const c = await mcp.call('compare_models', { prompt: 'x', models: ['qwen3-235b:free', 'glm-5.3'] });
+  assert.ok(!c.isError, textOf(c));
+  const t = textOf(c);
+  assert.match(t, /## 1\. qwen3-235b:free\n.*gratis \/ free/);
+  assert.match(t, /## 2\. glm-5\.3\n.*≈ \$/);
+  const daily = await mcp.call('ask_model', { prompt: 'daily', model: 'gemma-4-e2b:free' });
+  assert.ok(daily.isError);
+  assert.match(textOf(daily), /Kuota Free Models harian habis.*wallet#free-models/s);
+  await mcp.stop();
+  assert.ok(!mcp.logs().includes(FREE_KEY));
+});
+
+test(':free models without a Free Models key explain how to get one', async () => {
+  const mcp = await initialized();
+  const r = await mcp.call('ask_model', { prompt: 'x', model: 'gpt-oss-120b:free' });
+  assert.ok(r.isError);
+  assert.match(textOf(r), /"Free Models" group.*EZKIELYNA_FREE_API_KEY/s);
+  assert.equal(lastChat().auth, `Bearer ${GOOD_KEY}`, 'falls back to the main key');
+  await mcp.stop();
+  const paused = await initialized({ EZKIELYNA_FREE_API_KEY: 'sk-free-paused-401' });
+  assert.match(textOf(await paused.call('ask_model', { prompt: 'x', model: 'gpt-oss-20b:free' })), /today's quota is used up/);
+  await paused.stop();
+  assert.ok(!paused.logs().includes('sk-free-paused-401'));
+  const none = await initialized({ EZKIELYNA_API_KEY: '' });
+  const n = await none.call('ask_model', { prompt: 'x', model: 'gpt-oss-120b:free' });
+  assert.ok(n.isError);
+  assert.match(textOf(n), /EZKIELYNA_FREE_API_KEY/);
+  await none.stop();
+});
+
+test('list_free_models lists the six :free models, marks what the free key can use, works without a key', async () => {
+  const anon = await initialized({ EZKIELYNA_API_KEY: '' });
+  const a = textOf(await anon.call('list_free_models', {}));
+  for (const id of FREE_IDS) assert.ok(a.includes(`- ${id}: `), id);
+  assert.match(a, /30M token per akun per hari/);
+  assert.match(a, /minimal \$3/);
+  assert.match(a, /No key set/);
+  await anon.stop();
+  const mcp = await initialized({ EZKIELYNA_FREE_API_KEY: FREE_KEY });
+  const t = textOf(await mcp.call('list_free_models', {}));
+  assert.match(t, /- gpt-oss-120b:free \[OK\]/);
+  assert.match(t, /- gemma-4-e2b:free \[tidak untuk key ini/);
+  assert.match(t, /EZKIELYNA_FREE_API_KEY bisa memakai 4 dari 6/);
+  assert.equal(seen.filter(s => s.url === '/v1/models').at(-1).auth, `Bearer ${FREE_KEY}`);
+  await mcp.stop();
+  const main = await initialized();
+  assert.match(textOf(await main.call('list_free_models', {})), /EZKIELYNA_API_KEY belum bisa memakai model :free/);
+  assert.match(textOf(await main.call('list_models', { filter: 'glm' })), /run list_free_models/);
+  await main.stop();
 });
