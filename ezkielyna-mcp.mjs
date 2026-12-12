@@ -31,7 +31,7 @@ const PRICING_TTL_MS = 10 * 60 * 1000;
 const HIDDEN_MODEL = /uncensored|abliterated|nsfw/i;
 
 // Free Models program (12 Dec 2026): free ":free" models for accounts that topped up >= $3 in total, through a key in the
-// "Free Models" group. 30M tokens per account per day (reset 00:00 WIB), shared 5B tokens per month, 20 requests per minute.
+// "Free Models" group. 30M tokens per account per day (reset 00:00 WIB), shared 5B tokens per month, a per-minute request limit.
 const FREE_MODELS = [
   { id: 'gpt-oss-120b:free', note: 'gpt-oss 120B (OpenAI open-weight): general and coding, reasons briefly' },
   { id: 'gpt-oss-20b:free', note: 'gpt-oss 20B (OpenAI open-weight): faster, simple tasks' },
@@ -351,7 +351,7 @@ async function listFreeModels() {
     `Free Models Ezkielyna: ${FREE_MODELS.length} model gratis / free models (pakai dengan / use with ask_model, compare_models)`,
     ...rows,
     '',
-    'Batas / Limits: 30M token per akun per hari (reset 00:00 WIB), anggaran bersama 5B token per bulan (reset tanggal 1), 20 request per menit.',
+    'Batas / Limits: 30M token per akun per hari (reset 00:00 WIB), anggaran bersama 5B token per bulan (reset tanggal 1), plus batas request per menit / plus a per-minute request limit.',
     'Syarat / Access: akun yang pernah top up minimal $3 (total) + key grup "Free Models", isi sebagai EZKIELYNA_FREE_API_KEY. '
       + '/ Account topped up >= $3 in total + a key in the "Free Models" group, set as EZKIELYNA_FREE_API_KEY.',
     `Sisa kuota / Quota left: ${FREE_PAGE_URL} (atau paket npm / or the npm package ezkielyna-free-mcp, tool free_quota)`,
@@ -512,7 +512,7 @@ function friendlyError(status, body, what) {
       return `Free Models sedang tidak tersedia (anggaran bersama bulan ini mungkin habis, reset tanggal 1). / Free Models are unavailable right now (the shared monthly budget may be used up).${tail}`;
     }
     if (status === 403 || /no available channel|group|not allowed|forbidden|分组|无权|权限|无可用渠道/.test(all)) return `${FREE_HOWTO}${tail}`;
-    if (status === 429) return `Batas 20 request per menit Free Models: tunggu sebentar. / Free Models rate limit (20 requests per minute): wait a minute.${tail}`;
+    if (status === 429) return `Batas request per menit Free Models tercapai: tunggu sekitar 1 menit. / Free Models per-minute request limit reached: wait a minute.${tail}`;
   }
   // New API: a key with its own model list (API Keys > edit > model limits) answers "This token has no access to model X".
   if (/no access to model|无权访问/.test(all)) {

@@ -45,7 +45,7 @@ Since 1.1.0, `ask_model` and `compare_models` also accept the free models of the
 - **Limits:**
   - 30M tokens per account per day, reset 00:00 WIB;
   - a shared budget of 5B tokens per month, reset on the 1st;
-  - 20 requests per minute.
+  - a per-minute request limit.
 - **Cost:** none within the quota; answers show "free" instead of a price. The quota left is on [api.ezkielyna.store/wallet#free-models](https://api.ezkielyna.store/wallet#free-models).
 - Want only the free models, with a `free_quota` tool? Use the companion server [ezkielyna-free-mcp](https://github.com/EzkielynaGroup/ezkielyna-free-mcp).
 
@@ -200,7 +200,7 @@ Model lain **tidak melihat percakapan Anda**: asisten harus menyertakan kode/kon
 - **Batas:**
   - 30 juta token per akun per hari, reset 00:00 WIB;
   - anggaran bersama 5 miliar token per bulan, reset tanggal 1;
-  - 20 request per menit.
+  - batas jumlah request per menit.
 - Hanya butuh model gratis plus tool `free_quota`? Pakai [ezkielyna-free-mcp](https://github.com/EzkielynaGroup/ezkielyna-free-mcp).
 
 ### Pemasangan

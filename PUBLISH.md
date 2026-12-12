@@ -17,5 +17,5 @@ Built locally on 11 Nov 2026. Nothing is pushed or published yet.
 ## 1.1.0 (12 Dec 2026)
 - New tool `list_free_models`; `ask_model` / `compare_models` accept the six `:free` models of the Free Models program,
   sent with the optional `EZKIELYNA_FREE_API_KEY` (falls back to `EZKIELYNA_API_KEY`); free answers show "free" instead of a price;
-  clear messages for the Free Models gate (daily quota, $3 top-up, wrong group, shared budget, 20/min).
+  clear messages for the Free Models gate (daily quota, $3 top-up, wrong group, shared budget, per-minute limit).
 - Owner: npm publish 1.1.0 + MCP Registry with the maintainer script `publish_free_1212.sh` (npm 2FA).
