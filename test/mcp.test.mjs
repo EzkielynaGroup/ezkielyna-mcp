@@ -25,6 +25,7 @@ const PRICING = {
     { model_name: 'claude-sonnet-5.5', quota_type: 0, model_ratio: 0.0535, model_price: 0, completion_ratio: 5, enable_groups: ['premium', 'pro'], supported_endpoint_types: ['openai', 'anthropic'] },
     { model_name: 'gpt-image-2.5', tags: 'Image', quota_type: 1, model_ratio: 0, model_price: 0.00207, enable_groups: ['media'], supported_endpoint_types: ['image-generation', 'openai'] },
     { model_name: 'edge-tts', tags: 'TTS', quota_type: 0, model_ratio: 0.5, model_price: 0, completion_ratio: 1, enable_groups: ['default', 'free'], supported_endpoint_types: ['openai', 'openai-audio'] },
+    { model_name: 'gpt-oss-120b:free', quota_type: 0, model_ratio: 0.06, model_price: 0, completion_ratio: 4, enable_groups: ['freemodel'], supported_endpoint_types: ['openai'] },
     { model_name: 'demo-flash-uncensored', quota_type: 0, model_ratio: 0.1, model_price: 0, completion_ratio: 4, enable_groups: ['default'], supported_endpoint_types: ['openai'] },
   ],
 };
@@ -56,6 +57,7 @@ before(async () => {
     if (key === 'sk-broke-402') return json(res, 402, { error: { message: 'insufficient user quota', type: 'new_api_error' } });
     if (key === 'sk-busy-429') return json(res, 429, { error: { message: 'too many requests' } });
     if (key === 'sk-free-paused-401') return json(res, 401, { error: { message: 'token is disabled' } });
+    if (key === 'sk-' + 'free-limited-403') return json(res, 403, { error: { message: 'token quota is not enough, token remain quota: 0' } });
     if (key === FREE_KEY) {
       if (req.url === '/v1/models') return json(res, 200, { object: 'list', data: FREE_IDS.slice(0, 4).map(id => ({ id, object: 'model' })) });
       if (req.url === '/v1/chat/completions') {
@@ -77,7 +79,7 @@ before(async () => {
       maxActive = Math.max(maxActive, active);
       await new Promise(r => setTimeout(r, 150));
       active--;
-      if (model.endsWith(':free')) return json(res, 503, { error: { message: `no available channel for model ${model} under group default`, type: 'new_api_error' } });
+      if (model.endsWith(':free')) return json(res, 503, { error: { message: 'model not available', code: 'model_not_found' } });
       if (model === 'limited-model') return json(res, 403, { error: { message: 'This token has no access to model limited-model', type: 'new_api_error' } });
       if (model === 'broken-model') return json(res, 503, { error: { message: 'no available channel for model broken-model under group default', type: 'new_api_error' } });
       if (model === 'empty-model') {
@@ -327,6 +329,7 @@ test('list_models without a key shows the public price list', async () => {
   assert.ok(!r.isError, textOf(r));
   assert.match(textOf(r), /No key set: this is the public price list/);
   assert.match(textOf(r), /glm-5\.3 \[chat\]: in \$0\.2244 \/ out \$0\.7013/);
+  assert.match(textOf(await mcp.call('list_models', { filter: ':free' })), /- gpt-oss-120b:free \[chat\]: gratis \/ free/);
   await mcp.stop();
 });
 
@@ -430,6 +433,9 @@ test(':free models without a Free Models key explain how to get one', async () =
   assert.match(textOf(await paused.call('ask_model', { prompt: 'x', model: 'gpt-oss-20b:free' })), /today's quota is used up/);
   await paused.stop();
   assert.ok(!paused.logs().includes('sk-free-paused-401'));
+  const limited = await initialized({ EZKIELYNA_FREE_API_KEY: 'sk-' + 'free-limited-403' });
+  assert.match(textOf(await limited.call('ask_model', { prompt: 'x', model: 'qwen3-235b:free' })), /set the key to unlimited quota/);
+  await limited.stop();
   const none = await initialized({ EZKIELYNA_API_KEY: '' });
   const n = await none.call('ask_model', { prompt: 'x', model: 'gpt-oss-120b:free' });
   assert.ok(n.isError);

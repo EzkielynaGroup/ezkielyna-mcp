@@ -77,8 +77,8 @@ class GatewayError extends ToolError {} // the gateway answered with an error: t
 
 const NO_KEY = 'EZKIELYNA_API_KEY belum diisi di konfigurasi MCP / is not set in the MCP config. '
   + `Buat key grup Standard atau Auto di ${DASHBOARD_URL} (menu API Keys); beli saldo mulai $0.5 di ${BUY_URL}`;
-const FREE_HOWTO = 'Model :free butuh key grup "Free Models" (akun yang pernah top up minimal $3): buat di '
-  + `${DASHBOARD_URL} (API Keys), lalu isi EZKIELYNA_FREE_API_KEY. / :free models need a key in the "Free Models" group `
+const FREE_HOWTO = 'Model :free butuh key grup "Free Models" dengan kuota tanpa batas (unlimited), untuk akun yang pernah top up minimal $3: buat di '
+  + `${DASHBOARD_URL} (API Keys), lalu isi EZKIELYNA_FREE_API_KEY. / :free models need a key in the "Free Models" group with unlimited quota `
   + '(accounts with at least $3 topped up in total): set it as EZKIELYNA_FREE_API_KEY.';
 
 // ---------- tools ----------
@@ -322,7 +322,9 @@ async function listModels(args) {
     return text(filter ? `Tidak ada model yang cocok dengan "${filter}" / No model matches "${filter}".`
       : 'Key ini tidak punya model / This key has no models. Buat key grup Standard atau Auto / Create a Standard or Auto key.', !filter);
   }
-  const shown = rows.slice(0, MAX_LIST_LINES).map(({ id, p }) => `- ${id} [${p ? p.kind : '?'}]: ${p ? fmtPrice(p) : 'harga / price: ' + DASHBOARD_URL + '/pricing'}`);
+  const shown = rows.slice(0, MAX_LIST_LINES).map(({ id, p }) => `- ${id} [${p ? p.kind : '?'}]: `
+    + (isFree(id) ? 'gratis / free (key grup Free Models / Free Models key, see list_free_models)'
+      : p ? fmtPrice(p) : 'harga / price: ' + DASHBOARD_URL + '/pricing'));
   const out = [`${header}${filter ? ` (filter "${filter}")` : ''}: ${rows.length}`, ...shown];
   if (rows.length > MAX_LIST_LINES) out.push(`... dan ${rows.length - MAX_LIST_LINES} lagi / and ${rows.length - MAX_LIST_LINES} more: pakai filter / use filter.`);
   out.push('', 'Harga daftar dalam USD, sudah termasuk pengali grup terendah model itu (Premium 1.5x). / List prices in USD, including the lowest group multiplier the model is in.',
@@ -504,6 +506,10 @@ function friendlyError(status, body, what) {
     const tail = detail ? ` [${detail}]` : '';
     // The gateway's own Free Models messages (daily quota used up, top-up requirement) are clear: show them as they are.
     if (/free models|kuota|top ?up/.test(all) && !/no available channel/.test(all)) return `${detail}. Kuota / quota: ${FREE_PAGE_URL}`;
+    if (/token quota|remain quota|额度已用尽|额度不足/.test(all)) {
+      return 'Key Free Models punya batas kuota sendiri yang sudah habis: edit key, pilih kuota tanpa batas (unlimited); pemakaian tetap gratis. '
+        + `/ The Free Models key has its own quota limit, used up: set the key to unlimited quota (usage stays free).${tail}`;
+    }
     if (status === 401) {
       return 'Key Free Models ditolak: key salah, ATAU dinonaktifkan sementara karena kuota harian 30M token habis (aktif lagi 00:00 WIB) atau akun belum top up $3. '
         + `/ Free Models key refused: wrong key, or paused because today's quota is used up (back at 00:00 WIB) or the account has not topped up $3. ${FREE_PAGE_URL}${tail}`;
@@ -511,7 +517,8 @@ function friendlyError(status, body, what) {
     if (/no available channel|无可用渠道/.test(all) && /freemodel|free models/.test(all)) {
       return `Free Models sedang tidak tersedia (anggaran bersama bulan ini mungkin habis, reset tanggal 1). / Free Models are unavailable right now (the shared monthly budget may be used up).${tail}`;
     }
-    if (status === 403 || /no available channel|group|not allowed|forbidden|分组|无权|权限|无可用渠道/.test(all)) return `${FREE_HOWTO}${tail}`;
+    // All six :free models exist; a key of another group gets 503/404 model_not_found, so the group is the cause.
+    if (status === 403 || status === 404 || /no available channel|model_not_found|not found|group|not allowed|forbidden|分组|无权|权限|无可用渠道|不存在/.test(all)) return `${FREE_HOWTO}${tail}`;
     if (status === 429) return `Batas request per menit Free Models tercapai: tunggu sekitar 1 menit. / Free Models per-minute request limit reached: wait a minute.${tail}`;
   }
   // New API: a key with its own model list (API Keys > edit > model limits) answers "This token has no access to model X".

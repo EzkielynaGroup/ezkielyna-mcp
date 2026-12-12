@@ -41,7 +41,7 @@ Price example (public price list, 11 Nov 2026): `deepseek-v4.1-flash` costs $0.0
 Since 1.1.0, `ask_model` and `compare_models` also accept the free models of the Ezkielyna **Free Models** program:
 `gpt-oss-120b:free`, `gpt-oss-20b:free`, `qwen3-235b:free`, `nemotron-3-super-120b:free`, `nemotron-3-nano-30b:free`, `gemma-4-e2b:free`.
 
-- **Who:** accounts that have topped up at least $3 in total. Create a key in the **"Free Models"** group under **API Keys** and set it as `EZKIELYNA_FREE_API_KEY`; `:free` calls then use that key and every other call keeps using `EZKIELYNA_API_KEY`. (A Standard or Auto key cannot call `:free` models.)
+- **Who:** accounts that have topped up at least $3 in total. Create a key in the **"Free Models"** group with **unlimited quota** under **API Keys** and set it as `EZKIELYNA_FREE_API_KEY`; `:free` calls then use that key and every other call keeps using `EZKIELYNA_API_KEY`. (A Standard or Auto key cannot call `:free` models.)
 - **Limits:**
   - 30M tokens per account per day, reset 00:00 WIB;
   - a shared budget of 5B tokens per month, reset on the 1st;
@@ -196,7 +196,7 @@ Model lain **tidak melihat percakapan Anda**: asisten harus menyertakan kode/kon
 
 `ask_model` dan `compare_models` juga menerima model gratis program **Free Models**: `gpt-oss-120b:free`, `gpt-oss-20b:free`, `qwen3-235b:free`, `nemotron-3-super-120b:free`, `nemotron-3-nano-30b:free`, `gemma-4-e2b:free`.
 
-- **Syarat:** akun yang pernah top up minimal $3 (total). Buat key grup **"Free Models"** di menu API Keys, isi sebagai `EZKIELYNA_FREE_API_KEY`. Panggilan `:free` memakai key itu, panggilan lain tetap memakai `EZKIELYNA_API_KEY`.
+- **Syarat:** akun yang pernah top up minimal $3 (total). Buat key grup **"Free Models"** dengan kuota **tanpa batas (unlimited)** di menu API Keys, isi sebagai `EZKIELYNA_FREE_API_KEY`. Panggilan `:free` memakai key itu, panggilan lain tetap memakai `EZKIELYNA_API_KEY`.
 - **Batas:**
   - 30 juta token per akun per hari, reset 00:00 WIB;
   - anggaran bersama 5 miliar token per bulan, reset tanggal 1;
